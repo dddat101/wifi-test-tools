@@ -3,10 +3,95 @@
 
 umask 077
 
+_log_level_num()
+{
+    case "$1" in
+        DEBUG|debug|0) printf '0\n' ;;
+        INFO|info|1)   printf '1\n' ;;
+        WARN|WARNING|warn|warning|2) printf '2\n' ;;
+        ERROR|error|3) printf '3\n' ;;
+        *)             printf '1\n' ;;
+    esac
+}
+
+log_level()
+{
+    level="${1:-INFO}"
+    shift 1 2>/dev/null || :
+
+    target_level="$(_log_level_num "$level")"
+    min_level="$(_log_level_num "${LOG_LEVEL:-INFO}")"
+
+    if [ "$target_level" -lt "$min_level" ]; then
+        return 0
+    fi
+
+    now="$(date '+%Y-%m-%dT%H:%M:%S%z' 2>/dev/null || date '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown)"
+    level_tag="$(printf '%s' "$level" | tr 'a-z' 'A-Z')"
+
+    formatted_msg="[$now] [$level_tag] $*"
+
+    printf '%s\n' "$formatted_msg" >&2
+
+    logfile="${CLIENT_LOG_FILE:-${LOG_FILE:-}}"
+    if [ -n "$logfile" ]; then
+        log_dir="$(dirname -- "$logfile")"
+        if [ -n "$log_dir" ] && [ ! -d "$log_dir" ]; then
+            mkdir -p "$log_dir" 2>/dev/null || :
+        fi
+        printf '%s\n' "$formatted_msg" >> "$logfile" 2>/dev/null || :
+    fi
+}
+
 log()
 {
-    now="$(date '+%Y-%m-%dT%H:%M:%S%z' 2>/dev/null || echo unknown)"
-    printf '[%s] %s\n' "$now" "$*"
+    msg="$*"
+    case "$msg" in
+        ERROR:*|ERROR\ *)
+            clean="${msg#ERROR:}"
+            clean="${clean# }"
+            log_level ERROR "$clean"
+            ;;
+        WARN:*|WARN\ *|WARNING:*|WARNING\ *)
+            clean="${msg#WARNING:}"
+            clean="${clean#WARN:}"
+            clean="${clean# }"
+            log_level WARN "$clean"
+            ;;
+        DEBUG:*|DEBUG\ *)
+            clean="${msg#DEBUG:}"
+            clean="${clean# }"
+            log_level DEBUG "$clean"
+            ;;
+        INFO:*|INFO\ *)
+            clean="${msg#INFO:}"
+            clean="${clean# }"
+            log_level INFO "$clean"
+            ;;
+        *)
+            log_level INFO "$msg"
+            ;;
+    esac
+}
+
+log_debug()
+{
+    log_level DEBUG "$*"
+}
+
+log_info()
+{
+    log_level INFO "$*"
+}
+
+log_warn()
+{
+    log_level WARN "$*"
+}
+
+log_error()
+{
+    log_level ERROR "$*"
 }
 
 have_cmd()

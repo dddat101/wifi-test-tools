@@ -20,7 +20,7 @@ fi
 IFNAME="$1"
 EXPECTED_BSSID="$(normalize_mac "$2")"
 EXPECTED_FREQ="$(normalize_frequency "$3")" || {
-    echo "ERROR: invalid expected frequency: $3" >&2
+    log "ERROR: invalid expected frequency: $3"
     exit 1
 }
 OUT_CSV="$4"
@@ -29,19 +29,19 @@ INTERVAL_S="${6:-2}"
 STRICT_CONTEXT="${STRICT_CONTEXT:-1}"
 
 validate_mac "$EXPECTED_BSSID" || {
-    echo "ERROR: invalid expected BSSID: $EXPECTED_BSSID" >&2
+    log "ERROR: invalid expected BSSID: $EXPECTED_BSSID"
     exit 1
 }
 
 case "$SAMPLES" in
     ''|*[!0-9]*|0)
-        echo "ERROR: samples must be a positive integer" >&2
+        log "ERROR: samples must be a positive integer"
         exit 1
         ;;
 esac
 case "$INTERVAL_S" in
     ''|*[!0-9.]*|*.*.*)
-        echo "ERROR: interval_s must be a non-negative number" >&2
+        log "ERROR: interval_s must be a non-negative number"
         exit 1
         ;;
 esac
@@ -49,7 +49,7 @@ case "$INTERVAL_S" in
     *[0-9]*)
         ;;
     *)
-        echo "ERROR: interval_s must contain at least one digit" >&2
+        log "ERROR: interval_s must contain at least one digit"
         exit 1
         ;;
 esac
@@ -57,13 +57,13 @@ case "$STRICT_CONTEXT" in
     0|1)
         ;;
     *)
-        echo "ERROR: STRICT_CONTEXT must be 0 or 1" >&2
+        log "ERROR: STRICT_CONTEXT must be 0 or 1"
         exit 1
         ;;
 esac
 
 have_cmd iw || {
-    echo "ERROR: iw command is not available" >&2
+    log "ERROR: iw command is not available"
     exit 2
 }
 
@@ -94,6 +94,7 @@ emit_row()
     printf '\n' >> "$OUT_CSV"
 }
 
+log "Starting RSSI collection on interface $IFNAME (expected BSSID: $EXPECTED_BSSID, freq: ${EXPECTED_FREQ} MHz, samples: $SAMPLES, interval: ${INTERVAL_S}s)"
 verify_link_context "$IFNAME" "$EXPECTED_BSSID" "$EXPECTED_FREQ" || exit 4
 
 sample_index=1
@@ -143,6 +144,8 @@ while [ "$sample_index" -le "$SAMPLES" ]; do
         "$tx_bitrate" "$sta_signal" "$sta_signal_avg" \
         "$station_tx_bitrate" "$station_rx_bitrate"
 
+    log_info "Sample [$sample_index/$SAMPLES] bssid=${bssid:-none} ssid=\"${ssid:-none}\" freq=${frequency:-none}MHz signal=${signal:-N/A}dBm sta_signal=${sta_signal:-N/A}dBm (avg:${sta_signal_avg:-N/A}dBm) rx=\"${rx_bitrate:-N/A}\" tx=\"${tx_bitrate:-N/A}\" valid=$valid"
+
     if [ "$valid" -eq 0 ]; then
         invalid_seen=1
         log "ERROR: invalid RSSI sample $sample_index: $validation_error"
@@ -155,5 +158,10 @@ while [ "$sample_index" -le "$SAMPLES" ]; do
     sample_index=$((sample_index + 1))
 done
 
-[ "$invalid_seen" -eq 0 ] || exit 4
+if [ "$invalid_seen" -ne 0 ]; then
+    log "ERROR: RSSI collection completed with invalid samples"
+    exit 4
+fi
+
+log "Successfully completed RSSI collection ($SAMPLES samples written to $OUT_CSV)"
 exit 0

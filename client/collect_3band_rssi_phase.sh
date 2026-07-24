@@ -16,11 +16,11 @@ INTERVAL_S="${INTERVAL_S:-2}"
 OUTPUT_ROOT="${OUTPUT_ROOT:-${SCRIPT_DIR}/../output}"
 
 [ -n "$PHASE" ] || {
-    echo "ERROR: PHASE is required, for example PHASE=25 $0" >&2
+    log "ERROR: PHASE is required, for example PHASE=25 $0"
     exit 1
 }
 [ -r "$CONFIG" ] || {
-    echo "ERROR: config is not readable: $CONFIG" >&2
+    log "ERROR: config is not readable: $CONFIG"
     exit 2
 }
 
@@ -35,14 +35,14 @@ SSID_6G BSSID_6G CH_6G FREQ_6G KEY_MGMT_6G"
 for variable_name in $required_variables; do
     eval "variable_value=\${$variable_name-}"
     [ -n "$variable_value" ] || {
-        echo "ERROR: missing config variable: $variable_name" >&2
+        log "ERROR: missing config variable: $variable_name"
         exit 1
     }
 done
 
 for command_name in nmcli iw mktemp; do
     have_cmd "$command_name" || {
-        echo "ERROR: required command is unavailable: $command_name" >&2
+        log "ERROR: required command is unavailable: $command_name"
         exit 2
     }
 done
@@ -52,6 +52,7 @@ safe_sample="$(sanitize_filename "$SAMPLE")"
 safe_phase="$(sanitize_filename "$PHASE")"
 OUT_DIR="${OUTPUT_ROOT}/rssi_${safe_firmware}_${safe_sample}_${safe_phase}"
 mkdir -p "$OUT_DIR" || exit 2
+log "Starting 3-band RSSI collection (phase=$PHASE, firmware=$FIRMWARE, sample=$SAMPLE) -> $OUT_DIR"
 
 active_profile=""
 cleanup()
@@ -71,17 +72,26 @@ collect_band()
 
     profile="wtp-${band}-$$"
     active_profile="$profile"
-    log "Connecting band=$band bssid=$(normalize_mac "$bssid") freq=$frequency"
+    log "Connecting band=$band (ssid=\"$ssid\", bssid=$(normalize_mac "$bssid"), ch=$channel, freq=${frequency}MHz, profile=$profile)"
     connect_fixed_ap "$IF" "$ssid" "$bssid" "$frequency" "$channel" \
-        "$key_mgmt" "$PASSWORD" "$profile" || return 4
+        "$key_mgmt" "$PASSWORD" "$profile" || {
+            log "ERROR: Failed to connect to AP for band=$band"
+            return 4
+        }
 
     output_csv="${OUT_DIR}/${safe_firmware}_${safe_sample}_${band}_ch${channel}_rssi_${safe_phase}.csv"
     "${SCRIPT_DIR}/collect_client_rssi.sh" "$IF" "$bssid" "$frequency" \
-        "$output_csv" "$SAMPLES" "$INTERVAL_S" || return $?
+        "$output_csv" "$SAMPLES" "$INTERVAL_S"
+    rssi_rc=$?
+    if [ "$rssi_rc" -ne 0 ]; then
+        log "ERROR: RSSI data collection failed for band=$band (rc=$rssi_rc)"
+        return "$rssi_rc"
+    fi
 
     verify_link_context "$IF" "$bssid" "$frequency" || return 4
     delete_profile "$profile"
     active_profile=""
+    log "Completed RSSI collection for band=$band -> $output_csv"
     return 0
 }
 
@@ -89,6 +99,6 @@ collect_band "2g" "$SSID_2G" "$BSSID_2G" "$CH_2G" "$FREQ_2G" "$KEY_MGMT_2G" || e
 collect_band "5g" "$SSID_5G" "$BSSID_5G" "$CH_5G" "$FREQ_5G" "$KEY_MGMT_5G" || exit $?
 collect_band "6g" "$SSID_6G" "$BSSID_6G" "$CH_6G" "$FREQ_6G" "$KEY_MGMT_6G" || exit $?
 
-log "Created RSSI phase directory: $OUT_DIR"
+log "Successfully completed 3-band RSSI phase collection: $OUT_DIR"
 exit 0
 
