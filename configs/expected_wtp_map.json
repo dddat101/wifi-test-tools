@@ -1,0 +1,10 @@
+{
+  "bucket_rule": "broadcom_ac_phy_percent_to_qdb",
+  "tolerance_db": 0.25,
+  "minimum_valid_rssi_samples": 30,
+  "client_rssi_thresholds": {
+    "100_to_50": 2.0,
+    "100_to_25": 3.0
+  }
+}
+

@@ -1,0 +1,9 @@
+[project]
+name = "wifi-test-tools"
+version = "0.1.0"
+description = "Broadcom Wi-Fi WTP collection and analysis tools"
+requires-python = ">=3.8"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
